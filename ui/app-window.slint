@@ -1,0 +1,492 @@
+import { ScrollView, LineEdit, Button, Slider, TabWidget } from "std-widgets.slint";
+import { Palette } from "palette.slint";
+export { Palette, ColorScheme } from "palette.slint";
+
+export component AppWindow inherits Window {
+    title: "discoteka";
+    width: 1200px;
+    height: 760px;
+    background: Palette.scheme.background;
+
+    in property <string> now-playing: "No file selected";
+    callback play-clicked();
+
+    property <[string]> library-nav: ["Artists", "Albums", "Tracks", "Genres"];
+
+    property <[{name: string, count: int}]> playlists: [
+        { name: "Late Night Focus", count: 48 },
+        { name: "Roadtrip 2026", count: 112 },
+        { name: "Sunday Coffee", count: 26 },
+        { name: "Deep Work", count: 64 },
+        { name: "Throwbacks", count: 87 },
+    ];
+
+    property <[{name: string, count: int, active: bool}]> artists: [
+        { name: "Aoife Quinn", count: 34, active: false },
+        { name: "Dust District", count: 19, active: false },
+        { name: "Nova Kestrel", count: 41, active: true },
+        { name: "Solstice Radio", count: 22, active: false },
+        { name: "The Long Weather", count: 28, active: false },
+    ];
+
+    property <[{title: string, year: int, tracks: int, dur: string, formats: [string]}]> albums: [
+        { title: "Circuit Bloom EP", year: 2021, tracks: 6, dur: "24:10", formats: ["FLAC", "MP3"] },
+        { title: "Halogen Sessions", year: 2022, tracks: 9, dur: "38:52", formats: ["MP3"] },
+        { title: "Static Season", year: 2024, tracks: 11, dur: "41:03", formats: ["FLAC", "MP3", "M4A"] },
+    ];
+
+    property <[{idx: int, title: string, dur: string, formats: [string]}]> tracks: [
+        { idx: 1, title: "Circuit Bloom", dur: "3:36", formats: ["FLAC", "MP3"] },
+        { idx: 2, title: "Amber Signal", dur: "4:41", formats: ["FLAC", "MP3"] },
+        { idx: 3, title: "Halogen", dur: "3:36", formats: ["FLAC", "MP3"] },
+        { idx: 4, title: "Wire Frame", dur: "2:58", formats: ["FLAC", "MP3"] },
+        { idx: 5, title: "Undertow", dur: "4:02", formats: ["FLAC", "MP3"] },
+        { idx: 6, title: "Coda", dur: "5:15", formats: ["FLAC", "MP3"] },
+    ];
+
+    VerticalLayout {
+        // Top bar: brand mark, search field. Section tabs live in the TabWidget below.
+        Rectangle {
+            height: 40px;
+            background: Palette.scheme.surface;
+
+            HorizontalLayout {
+                padding-left: 12px;
+                padding-right: 12px;
+                spacing: 12px;
+                cross-axis-alignment: center;
+
+                Text {
+                    text: "◈ DECK";
+                    color: Palette.scheme.text-primary;
+                    font-size: 12px;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                }
+
+                Rectangle { horizontal-stretch: 1; }
+
+                LineEdit {
+                    width: 220px;
+                    placeholder-text: "Search library…";
+                }
+            }
+        }
+        Rectangle { height: 1px; background: Palette.scheme.border; }
+
+        TabWidget {
+            vertical-stretch: 1;
+
+            Tab {
+                title: "Library";
+
+                HorizontalLayout {
+                // Library / playlists nav.
+                Rectangle {
+                    width: 190px;
+                    background: Palette.scheme.surface-alt;
+
+                    VerticalLayout {
+                        padding-top: 14px;
+                        alignment: start;
+
+                        HorizontalLayout {
+                            padding-left: 14px;
+                            Text {
+                                text: "LIBRARY";
+                                color: Palette.scheme.text-muted;
+                                font-size: 10px;
+                                font-weight: 600;
+                                letter-spacing: 1px;
+                            }
+                        }
+                        Rectangle { height: 8px; }
+
+                        for item[i] in root.library-nav: Rectangle {
+                            height: 26px;
+                            background: i == 0 ? Palette.scheme.panel-alt : transparent;
+
+                            HorizontalLayout {
+                                padding-left: 14px;
+                                spacing: 8px;
+                                alignment: start;
+                                cross-axis-alignment: center;
+
+                                Rectangle {
+                                    width: 5px;
+                                    height: 5px;
+                                    background: i == 0 ? Palette.scheme.accent : transparent;
+                                }
+                                Text {
+                                    text: item;
+                                    color: i == 0 ? Palette.scheme.text-primary : Palette.scheme.text-secondary;
+                                    font-size: 12px;
+                                    font-weight: 500;
+                                    vertical-alignment: center;
+                                }
+                            }
+                        }
+
+                        Rectangle { height: 16px; }
+                        HorizontalLayout {
+                            padding-left: 14px;
+                            Text {
+                                text: "PLAYLISTS";
+                                color: Palette.scheme.text-muted;
+                                font-size: 10px;
+                                font-weight: 600;
+                                letter-spacing: 1px;
+                            }
+                        }
+                        Rectangle { height: 8px; }
+
+                        for pl in root.playlists: Rectangle {
+                            height: 24px;
+                            HorizontalLayout {
+                                padding-left: 14px;
+                                padding-right: 14px;
+                                Text {
+                                    text: pl.name;
+                                    color: Palette.scheme.text-secondary;
+                                    font-size: 12px;
+                                    vertical-alignment: center;
+                                    horizontal-stretch: 1;
+                                }
+                                Text {
+                                    text: pl.count;
+                                    color: Palette.scheme.text-muted;
+                                    font-size: 11px;
+                                    vertical-alignment: center;
+                                }
+                            }
+                        }
+                    }
+                }
+                Rectangle { width: 1px; background: Palette.scheme.border; }
+
+                // Artist browse column.
+                Rectangle {
+                    width: 230px;
+                    background: Palette.scheme.panel;
+
+                    VerticalLayout {
+                        padding-top: 12px;
+                        alignment: start;
+
+                        HorizontalLayout {
+                            padding-left: 16px;
+                            Text {
+                                text: "ARTISTS · " + root.artists.length;
+                                color: Palette.scheme.text-muted;
+                                font-size: 10px;
+                                font-weight: 600;
+                                letter-spacing: 1px;
+                            }
+                        }
+                        Rectangle { height: 8px; }
+
+                        for ar in root.artists: Rectangle {
+                            height: 32px;
+                            background: ar.active ? Palette.scheme.panel-alt : transparent;
+
+                            HorizontalLayout {
+                                padding-left: 16px;
+                                padding-right: 16px;
+                                Text {
+                                    text: ar.name;
+                                    color: ar.active ? Palette.scheme.text-primary : Palette.scheme.text-secondary;
+                                    font-size: 12.5px;
+                                    font-weight: 500;
+                                    vertical-alignment: center;
+                                    horizontal-stretch: 1;
+                                }
+                                Text {
+                                    text: ar.count;
+                                    color: Palette.scheme.text-muted;
+                                    font-size: 10.5px;
+                                    vertical-alignment: center;
+                                }
+                            }
+                        }
+                    }
+                }
+                Rectangle { width: 1px; background: Palette.scheme.border; }
+
+                // Main content: selected artist's discography + track table.
+                Rectangle {
+                    horizontal-stretch: 1;
+                    background: Palette.scheme.background;
+
+                    VerticalLayout {
+                        Rectangle {
+                            height: 78px;
+                            HorizontalLayout {
+                                padding: 16px;
+                                spacing: 14px;
+                                cross-axis-alignment: center;
+
+                                Rectangle {
+                                    width: 54px;
+                                    height: 54px;
+                                    border-radius: 4px;
+                                    background: Palette.scheme.panel-alt;
+                                }
+
+                                VerticalLayout {
+                                    alignment: center;
+                                    spacing: 4px;
+                                    Text {
+                                        text: "Nova Kestrel";
+                                        color: Palette.scheme.text-primary;
+                                        font-size: 17px;
+                                        font-weight: 600;
+                                    }
+                                    Text {
+                                        text: "3 albums · 41 tracks · Electronic";
+                                        color: Palette.scheme.text-muted;
+                                        font-size: 11.5px;
+                                    }
+                                }
+
+                                Rectangle { horizontal-stretch: 1; }
+
+                                Button {
+                                    text: "▶ Play All";
+                                    primary: true;
+                                }
+                            }
+                        }
+                        Rectangle { height: 1px; background: Palette.scheme.border; }
+
+                        ScrollView {
+                            vertical-stretch: 1;
+
+                            VerticalLayout {
+                                for al in root.albums: Rectangle {
+                                    height: 48px;
+                                    HorizontalLayout {
+                                        padding-left: 20px;
+                                        padding-right: 20px;
+                                        spacing: 10px;
+
+                                        Rectangle {
+                                            width: 30px;
+                                            height: 30px;
+                                            border-radius: 3px;
+                                            background: Palette.scheme.panel-alt;
+                                        }
+                                        Text {
+                                            text: al.title;
+                                            width: 170px;
+                                            color: Palette.scheme.text-primary;
+                                            font-size: 12.5px;
+                                            font-weight: 600;
+                                            vertical-alignment: center;
+                                        }
+                                        Text {
+                                            text: al.year;
+                                            width: 44px;
+                                            color: Palette.scheme.text-muted;
+                                            font-size: 11px;
+                                            vertical-alignment: center;
+                                        }
+                                        Text {
+                                            text: al.tracks + " tracks";
+                                            width: 90px;
+                                            color: Palette.scheme.text-muted;
+                                            font-size: 11px;
+                                            vertical-alignment: center;
+                                        }
+                                        Text {
+                                            text: al.dur;
+                                            width: 60px;
+                                            color: Palette.scheme.text-muted;
+                                            font-size: 11px;
+                                            vertical-alignment: center;
+                                        }
+                                        HorizontalLayout {
+                                            alignment: start;
+                                            spacing: 4px;
+                                            for fmt in al.formats: Rectangle {
+                                                width: self.preferred-width + 10px;
+                                                height: 16px;
+                                                border-radius: 3px;
+                                                background: fmt == "FLAC" ? Palette.scheme.accent.with-alpha(0.2) : Palette.scheme.panel-alt;
+                                                Text {
+                                                    text: fmt;
+                                                    color: fmt == "FLAC" ? Palette.scheme.accent : Palette.scheme.text-muted;
+                                                    font-size: 9px;
+                                                    font-weight: 600;
+                                                    horizontal-alignment: center;
+                                                    vertical-alignment: center;
+                                                }
+                                            }
+                                        }
+                                    }
+                                    Rectangle { y: parent.height - 1px; height: 1px; background: Palette.scheme.border; }
+                                }
+
+                                Rectangle {
+                                    height: 26px;
+                                    HorizontalLayout {
+                                        padding-left: 60px;
+                                        padding-right: 20px;
+                                        Text { text: "#"; width: 28px; color: Palette.scheme.text-muted; font-size: 10px; font-weight: 600; vertical-alignment: center; }
+                                        Text { text: "TITLE"; horizontal-stretch: 1; color: Palette.scheme.text-muted; font-size: 10px; font-weight: 600; vertical-alignment: center; }
+                                        Text { text: "TIME"; width: 60px; color: Palette.scheme.text-muted; font-size: 10px; font-weight: 600; vertical-alignment: center; }
+                                        Text { text: "FORMATS"; width: 120px; color: Palette.scheme.text-muted; font-size: 10px; font-weight: 600; vertical-alignment: center; }
+                                    }
+                                }
+
+                                for tr in root.tracks: Rectangle {
+                                    height: 26px;
+                                    HorizontalLayout {
+                                        padding-left: 60px;
+                                        padding-right: 20px;
+                                        Text { text: tr.idx; width: 28px; color: Palette.scheme.text-muted; font-size: 11px; vertical-alignment: center; }
+                                        Text { text: tr.title; horizontal-stretch: 1; color: Palette.scheme.text-secondary; font-size: 12px; font-weight: 500; vertical-alignment: center; }
+                                        Text { text: tr.dur; width: 60px; color: Palette.scheme.text-muted; font-size: 11px; vertical-alignment: center; }
+                                        HorizontalLayout {
+                                            width: 120px;
+                                            alignment: start;
+                                            spacing: 4px;
+                                            for fmt in tr.formats: Rectangle {
+                                                width: self.preferred-width + 10px;
+                                                height: 16px;
+                                                border-radius: 3px;
+                                                background: fmt == "FLAC" ? Palette.scheme.accent.with-alpha(0.2) : Palette.scheme.panel-alt;
+                                                Text {
+                                                    text: fmt;
+                                                    color: fmt == "FLAC" ? Palette.scheme.accent : Palette.scheme.text-muted;
+                                                    font-size: 9px;
+                                                    font-weight: 600;
+                                                    horizontal-alignment: center;
+                                                    vertical-alignment: center;
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                } // HorizontalLayout
+            } // Tab "Library"
+
+            Tab {
+                title: "Playlists";
+                Rectangle {
+                    background: Palette.scheme.background;
+                    Text {
+                        text: "Playlists view coming soon";
+                        color: Palette.scheme.text-muted;
+                        font-size: 12.5px;
+                    }
+                }
+            }
+            Tab {
+                title: "Queue";
+                Rectangle {
+                    background: Palette.scheme.background;
+                    Text {
+                        text: "Queue view coming soon";
+                        color: Palette.scheme.text-muted;
+                        font-size: 12.5px;
+                    }
+                }
+            }
+            Tab {
+                title: "Visualizer";
+                Rectangle {
+                    background: Palette.scheme.background;
+                    Text {
+                        text: "Visualizer view coming soon";
+                        color: Palette.scheme.text-muted;
+                        font-size: 12.5px;
+                    }
+                }
+            }
+        }
+        Rectangle { height: 1px; background: Palette.scheme.border; }
+
+        // Mini-player transport bar.
+        Rectangle {
+            height: 76px;
+            background: Palette.scheme.surface;
+
+            HorizontalLayout {
+                padding-left: 16px;
+                padding-right: 16px;
+                spacing: 20px;
+
+                HorizontalLayout {
+                    width: 230px;
+                    spacing: 10px;
+                    Rectangle {
+                        width: 48px;
+                        height: 48px;
+                        border-radius: 4px;
+                        background: Palette.scheme.panel-alt;
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: 2px;
+                        Text {
+                            text: root.now-playing;
+                            color: Palette.scheme.text-primary;
+                            font-size: 12.5px;
+                            font-weight: 600;
+                            overflow: elide;
+                        }
+                        Text {
+                            text: "Nova Kestrel — Circuit Bloom EP";
+                            color: Palette.scheme.text-muted;
+                            font-size: 11px;
+                            overflow: elide;
+                        }
+                    }
+                }
+
+                HorizontalLayout {
+                    spacing: 8px;
+                    cross-axis-alignment: center;
+                    Button { text: "⏮"; }
+                    Button {
+                        text: "▶";
+                        primary: true;
+                        clicked => { root.play-clicked(); }
+                    }
+                    Button { text: "⏭"; }
+                }
+
+                HorizontalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 10px;
+                    cross-axis-alignment: center;
+                    Text { text: "1:12"; color: Palette.scheme.text-muted; font-size: 10.5px; vertical-alignment: center; }
+                    Slider {
+                        horizontal-stretch: 1;
+                        minimum: 0;
+                        maximum: 100;
+                        value: 35;
+                    }
+                    Text { text: "3:36"; color: Palette.scheme.text-muted; font-size: 10.5px; vertical-alignment: center; }
+                }
+
+                HorizontalLayout {
+                    spacing: 12px;
+                    cross-axis-alignment: center;
+                    Text { text: "FLAC"; color: Palette.scheme.text-muted; font-size: 11px; font-weight: 500; vertical-alignment: center; }
+                    Text { text: "🔊"; color: Palette.scheme.text-muted; font-size: 11px; vertical-alignment: center; }
+                    Slider {
+                        width: 80px;
+                        minimum: 0;
+                        maximum: 100;
+                        value: 65;
+                    }
+                }
+            }
+        }
+    }
+}

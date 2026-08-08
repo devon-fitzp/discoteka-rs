@@ -1,10 +1,8 @@
-mod config;
 mod db;
 mod dedup;
 mod import;
 mod library;
 mod playback;
-mod theme;
 
 use std::path::PathBuf;
 
@@ -14,8 +12,6 @@ fn main() -> anyhow::Result<()> {
     tracing_subscriber::fmt::init();
 
     let ui = AppWindow::new()?;
-    let config = config::load();
-    ui.global::<Palette>().set_scheme(theme::select_scheme(&config));
 
     let player = playback::PlayerHandle::new()?;
 

@@ -1,12 +1,10 @@
-import { ScrollView, LineEdit, Button, Slider, TabWidget } from "std-widgets.slint";
-import { Palette } from "palette.slint";
-export { Palette, ColorScheme } from "palette.slint";
+import { ScrollView, LineEdit, Button, Slider, TabWidget, Palette } from "std-widgets.slint";
 
 export component AppWindow inherits Window {
     title: "discoteka";
     width: 1200px;
     height: 760px;
-    background: Palette.scheme.background;
+    background: Palette.background;
 
     in property <string> now-playing: "No file selected";
     callback play-clicked();
@@ -48,7 +46,7 @@ export component AppWindow inherits Window {
         // Top bar: brand mark, search field. Section tabs live in the TabWidget below.
         Rectangle {
             height: 40px;
-            background: Palette.scheme.surface;
+            background: Palette.alternate-background;
 
             HorizontalLayout {
                 padding-left: 12px;
@@ -58,7 +56,7 @@ export component AppWindow inherits Window {
 
                 Text {
                     text: "◈ DECK";
-                    color: Palette.scheme.text-primary;
+                    color: Palette.foreground;
                     font-size: 12px;
                     font-weight: 600;
                     vertical-alignment: center;
@@ -72,7 +70,7 @@ export component AppWindow inherits Window {
                 }
             }
         }
-        Rectangle { height: 1px; background: Palette.scheme.border; }
+        Rectangle { height: 1px; background: Palette.border; }
 
         TabWidget {
             vertical-stretch: 1;
@@ -84,7 +82,7 @@ export component AppWindow inherits Window {
                 // Library / playlists nav.
                 Rectangle {
                     width: 190px;
-                    background: Palette.scheme.surface-alt;
+                    background: Palette.alternate-background;
 
                     VerticalLayout {
                         padding-top: 14px;
@@ -94,7 +92,7 @@ export component AppWindow inherits Window {
                             padding-left: 14px;
                             Text {
                                 text: "LIBRARY";
-                                color: Palette.scheme.text-muted;
+                                color: Palette.foreground.with-alpha(0.45);
                                 font-size: 10px;
                                 font-weight: 600;
                                 letter-spacing: 1px;
@@ -104,7 +102,7 @@ export component AppWindow inherits Window {
 
                         for item[i] in root.library-nav: Rectangle {
                             height: 26px;
-                            background: i == 0 ? Palette.scheme.panel-alt : transparent;
+                            background: i == 0 ? Palette.control-background : transparent;
 
                             HorizontalLayout {
                                 padding-left: 14px;
@@ -115,11 +113,11 @@ export component AppWindow inherits Window {
                                 Rectangle {
                                     width: 5px;
                                     height: 5px;
-                                    background: i == 0 ? Palette.scheme.accent : transparent;
+                                    background: i == 0 ? Palette.accent-background : transparent;
                                 }
                                 Text {
                                     text: item;
-                                    color: i == 0 ? Palette.scheme.text-primary : Palette.scheme.text-secondary;
+                                    color: i == 0 ? Palette.foreground : Palette.foreground.with-alpha(0.7);
                                     font-size: 12px;
                                     font-weight: 500;
                                     vertical-alignment: center;
@@ -132,7 +130,7 @@ export component AppWindow inherits Window {
                             padding-left: 14px;
                             Text {
                                 text: "PLAYLISTS";
-                                color: Palette.scheme.text-muted;
+                                color: Palette.foreground.with-alpha(0.45);
                                 font-size: 10px;
                                 font-weight: 600;
                                 letter-spacing: 1px;
@@ -147,14 +145,14 @@ export component AppWindow inherits Window {
                                 padding-right: 14px;
                                 Text {
                                     text: pl.name;
-                                    color: Palette.scheme.text-secondary;
+                                    color: Palette.foreground.with-alpha(0.7);
                                     font-size: 12px;
                                     vertical-alignment: center;
                                     horizontal-stretch: 1;
                                 }
                                 Text {
                                     text: pl.count;
-                                    color: Palette.scheme.text-muted;
+                                    color: Palette.foreground.with-alpha(0.45);
                                     font-size: 11px;
                                     vertical-alignment: center;
                                 }
@@ -162,12 +160,12 @@ export component AppWindow inherits Window {
                         }
                     }
                 }
-                Rectangle { width: 1px; background: Palette.scheme.border; }
+                Rectangle { width: 1px; background: Palette.border; }
 
                 // Artist browse column.
                 Rectangle {
                     width: 230px;
-                    background: Palette.scheme.panel;
+                    background: Palette.alternate-background;
 
                     VerticalLayout {
                         padding-top: 12px;
@@ -177,7 +175,7 @@ export component AppWindow inherits Window {
                             padding-left: 16px;
                             Text {
                                 text: "ARTISTS · " + root.artists.length;
-                                color: Palette.scheme.text-muted;
+                                color: Palette.foreground.with-alpha(0.45);
                                 font-size: 10px;
                                 font-weight: 600;
                                 letter-spacing: 1px;
@@ -187,14 +185,14 @@ export component AppWindow inherits Window {
 
                         for ar in root.artists: Rectangle {
                             height: 32px;
-                            background: ar.active ? Palette.scheme.panel-alt : transparent;
+                            background: ar.active ? Palette.control-background : transparent;
 
                             HorizontalLayout {
                                 padding-left: 16px;
                                 padding-right: 16px;
                                 Text {
                                     text: ar.name;
-                                    color: ar.active ? Palette.scheme.text-primary : Palette.scheme.text-secondary;
+                                    color: ar.active ? Palette.foreground : Palette.foreground.with-alpha(0.7);
                                     font-size: 12.5px;
                                     font-weight: 500;
                                     vertical-alignment: center;
@@ -202,7 +200,7 @@ export component AppWindow inherits Window {
                                 }
                                 Text {
                                     text: ar.count;
-                                    color: Palette.scheme.text-muted;
+                                    color: Palette.foreground.with-alpha(0.45);
                                     font-size: 10.5px;
                                     vertical-alignment: center;
                                 }
@@ -210,12 +208,12 @@ export component AppWindow inherits Window {
                         }
                     }
                 }
-                Rectangle { width: 1px; background: Palette.scheme.border; }
+                Rectangle { width: 1px; background: Palette.border; }
 
                 // Main content: selected artist's discography + track table.
                 Rectangle {
                     horizontal-stretch: 1;
-                    background: Palette.scheme.background;
+                    background: Palette.background;
 
                     VerticalLayout {
                         Rectangle {
@@ -229,7 +227,7 @@ export component AppWindow inherits Window {
                                     width: 54px;
                                     height: 54px;
                                     border-radius: 4px;
-                                    background: Palette.scheme.panel-alt;
+                                    background: Palette.control-background;
                                 }
 
                                 VerticalLayout {
@@ -237,13 +235,13 @@ export component AppWindow inherits Window {
                                     spacing: 4px;
                                     Text {
                                         text: "Nova Kestrel";
-                                        color: Palette.scheme.text-primary;
+                                        color: Palette.foreground;
                                         font-size: 17px;
                                         font-weight: 600;
                                     }
                                     Text {
                                         text: "3 albums · 41 tracks · Electronic";
-                                        color: Palette.scheme.text-muted;
+                                        color: Palette.foreground.with-alpha(0.45);
                                         font-size: 11.5px;
                                     }
                                 }
@@ -256,7 +254,7 @@ export component AppWindow inherits Window {
                                 }
                             }
                         }
-                        Rectangle { height: 1px; background: Palette.scheme.border; }
+                        Rectangle { height: 1px; background: Palette.border; }
 
                         ScrollView {
                             vertical-stretch: 1;
@@ -273,12 +271,12 @@ export component AppWindow inherits Window {
                                             width: 30px;
                                             height: 30px;
                                             border-radius: 3px;
-                                            background: Palette.scheme.panel-alt;
+                                            background: Palette.control-background;
                                         }
                                         Text {
                                             text: al.title;
                                             width: 170px;
-                                            color: Palette.scheme.text-primary;
+                                            color: Palette.foreground;
                                             font-size: 12.5px;
                                             font-weight: 600;
                                             vertical-alignment: center;
@@ -286,21 +284,21 @@ export component AppWindow inherits Window {
                                         Text {
                                             text: al.year;
                                             width: 44px;
-                                            color: Palette.scheme.text-muted;
+                                            color: Palette.foreground.with-alpha(0.45);
                                             font-size: 11px;
                                             vertical-alignment: center;
                                         }
                                         Text {
                                             text: al.tracks + " tracks";
                                             width: 90px;
-                                            color: Palette.scheme.text-muted;
+                                            color: Palette.foreground.with-alpha(0.45);
                                             font-size: 11px;
                                             vertical-alignment: center;
                                         }
                                         Text {
                                             text: al.dur;
                                             width: 60px;
-                                            color: Palette.scheme.text-muted;
+                                            color: Palette.foreground.with-alpha(0.45);
                                             font-size: 11px;
                                             vertical-alignment: center;
                                         }
@@ -311,10 +309,10 @@ export component AppWindow inherits Window {
                                                 width: self.preferred-width + 10px;
                                                 height: 16px;
                                                 border-radius: 3px;
-                                                background: fmt == "FLAC" ? Palette.scheme.accent.with-alpha(0.2) : Palette.scheme.panel-alt;
+                                                background: fmt == "FLAC" ? Palette.accent-background.with-alpha(0.2) : Palette.control-background;
                                                 Text {
                                                     text: fmt;
-                                                    color: fmt == "FLAC" ? Palette.scheme.accent : Palette.scheme.text-muted;
+                                                    color: fmt == "FLAC" ? Palette.accent-background : Palette.foreground.with-alpha(0.45);
                                                     font-size: 9px;
                                                     font-weight: 600;
                                                     horizontal-alignment: center;
@@ -323,7 +321,7 @@ export component AppWindow inherits Window {
                                             }
                                         }
                                     }
-                                    Rectangle { y: parent.height - 1px; height: 1px; background: Palette.scheme.border; }
+                                    Rectangle { y: parent.height - 1px; height: 1px; background: Palette.border; }
                                 }
 
                                 Rectangle {
@@ -331,10 +329,10 @@ export component AppWindow inherits Window {
                                     HorizontalLayout {
                                         padding-left: 60px;
                                         padding-right: 20px;
-                                        Text { text: "#"; width: 28px; color: Palette.scheme.text-muted; font-size: 10px; font-weight: 600; vertical-alignment: center; }
-                                        Text { text: "TITLE"; horizontal-stretch: 1; color: Palette.scheme.text-muted; font-size: 10px; font-weight: 600; vertical-alignment: center; }
-                                        Text { text: "TIME"; width: 60px; color: Palette.scheme.text-muted; font-size: 10px; font-weight: 600; vertical-alignment: center; }
-                                        Text { text: "FORMATS"; width: 120px; color: Palette.scheme.text-muted; font-size: 10px; font-weight: 600; vertical-alignment: center; }
+                                        Text { text: "#"; width: 28px; color: Palette.foreground.with-alpha(0.45); font-size: 10px; font-weight: 600; vertical-alignment: center; }
+                                        Text { text: "TITLE"; horizontal-stretch: 1; color: Palette.foreground.with-alpha(0.45); font-size: 10px; font-weight: 600; vertical-alignment: center; }
+                                        Text { text: "TIME"; width: 60px; color: Palette.foreground.with-alpha(0.45); font-size: 10px; font-weight: 600; vertical-alignment: center; }
+                                        Text { text: "FORMATS"; width: 120px; color: Palette.foreground.with-alpha(0.45); font-size: 10px; font-weight: 600; vertical-alignment: center; }
                                     }
                                 }
 
@@ -343,9 +341,9 @@ export component AppWindow inherits Window {
                                     HorizontalLayout {
                                         padding-left: 60px;
                                         padding-right: 20px;
-                                        Text { text: tr.idx; width: 28px; color: Palette.scheme.text-muted; font-size: 11px; vertical-alignment: center; }
-                                        Text { text: tr.title; horizontal-stretch: 1; color: Palette.scheme.text-secondary; font-size: 12px; font-weight: 500; vertical-alignment: center; }
-                                        Text { text: tr.dur; width: 60px; color: Palette.scheme.text-muted; font-size: 11px; vertical-alignment: center; }
+                                        Text { text: tr.idx; width: 28px; color: Palette.foreground.with-alpha(0.45); font-size: 11px; vertical-alignment: center; }
+                                        Text { text: tr.title; horizontal-stretch: 1; color: Palette.foreground.with-alpha(0.7); font-size: 12px; font-weight: 500; vertical-alignment: center; }
+                                        Text { text: tr.dur; width: 60px; color: Palette.foreground.with-alpha(0.45); font-size: 11px; vertical-alignment: center; }
                                         HorizontalLayout {
                                             width: 120px;
                                             alignment: start;
@@ -354,10 +352,10 @@ export component AppWindow inherits Window {
                                                 width: self.preferred-width + 10px;
                                                 height: 16px;
                                                 border-radius: 3px;
-                                                background: fmt == "FLAC" ? Palette.scheme.accent.with-alpha(0.2) : Palette.scheme.panel-alt;
+                                                background: fmt == "FLAC" ? Palette.accent-background.with-alpha(0.2) : Palette.control-background;
                                                 Text {
                                                     text: fmt;
-                                                    color: fmt == "FLAC" ? Palette.scheme.accent : Palette.scheme.text-muted;
+                                                    color: fmt == "FLAC" ? Palette.accent-background : Palette.foreground.with-alpha(0.45);
                                                     font-size: 9px;
                                                     font-weight: 600;
                                                     horizontal-alignment: center;
@@ -377,10 +375,10 @@ export component AppWindow inherits Window {
             Tab {
                 title: "Playlists";
                 Rectangle {
-                    background: Palette.scheme.background;
+                    background: Palette.background;
                     Text {
                         text: "Playlists view coming soon";
-                        color: Palette.scheme.text-muted;
+                        color: Palette.foreground.with-alpha(0.45);
                         font-size: 12.5px;
                     }
                 }
@@ -388,10 +386,10 @@ export component AppWindow inherits Window {
             Tab {
                 title: "Queue";
                 Rectangle {
-                    background: Palette.scheme.background;
+                    background: Palette.background;
                     Text {
                         text: "Queue view coming soon";
-                        color: Palette.scheme.text-muted;
+                        color: Palette.foreground.with-alpha(0.45);
                         font-size: 12.5px;
                     }
                 }
@@ -399,21 +397,21 @@ export component AppWindow inherits Window {
             Tab {
                 title: "Visualizer";
                 Rectangle {
-                    background: Palette.scheme.background;
+                    background: Palette.background;
                     Text {
                         text: "Visualizer view coming soon";
-                        color: Palette.scheme.text-muted;
+                        color: Palette.foreground.with-alpha(0.45);
                         font-size: 12.5px;
                     }
                 }
             }
         }
-        Rectangle { height: 1px; background: Palette.scheme.border; }
+        Rectangle { height: 1px; background: Palette.border; }
 
         // Mini-player transport bar.
         Rectangle {
             height: 76px;
-            background: Palette.scheme.surface;
+            background: Palette.alternate-background;
 
             HorizontalLayout {
                 padding-left: 16px;
@@ -427,21 +425,21 @@ export component AppWindow inherits Window {
                         width: 48px;
                         height: 48px;
                         border-radius: 4px;
-                        background: Palette.scheme.panel-alt;
+                        background: Palette.control-background;
                     }
                     VerticalLayout {
                         alignment: center;
                         spacing: 2px;
                         Text {
                             text: root.now-playing;
-                            color: Palette.scheme.text-primary;
+                            color: Palette.foreground;
                             font-size: 12.5px;
                             font-weight: 600;
                             overflow: elide;
                         }
                         Text {
                             text: "Nova Kestrel — Circuit Bloom EP";
-                            color: Palette.scheme.text-muted;
+                            color: Palette.foreground.with-alpha(0.45);
                             font-size: 11px;
                             overflow: elide;
                         }
@@ -464,21 +462,21 @@ export component AppWindow inherits Window {
                     horizontal-stretch: 1;
                     spacing: 10px;
                     cross-axis-alignment: center;
-                    Text { text: "1:12"; color: Palette.scheme.text-muted; font-size: 10.5px; vertical-alignment: center; }
+                    Text { text: "1:12"; color: Palette.foreground.with-alpha(0.45); font-size: 10.5px; vertical-alignment: center; }
                     Slider {
                         horizontal-stretch: 1;
                         minimum: 0;
                         maximum: 100;
                         value: 35;
                     }
-                    Text { text: "3:36"; color: Palette.scheme.text-muted; font-size: 10.5px; vertical-alignment: center; }
+                    Text { text: "3:36"; color: Palette.foreground.with-alpha(0.45); font-size: 10.5px; vertical-alignment: center; }
                 }
 
                 HorizontalLayout {
                     spacing: 12px;
                     cross-axis-alignment: center;
-                    Text { text: "FLAC"; color: Palette.scheme.text-muted; font-size: 11px; font-weight: 500; vertical-alignment: center; }
-                    Text { text: "🔊"; color: Palette.scheme.text-muted; font-size: 11px; vertical-alignment: center; }
+                    Text { text: "FLAC"; color: Palette.foreground.with-alpha(0.45); font-size: 11px; font-weight: 500; vertical-alignment: center; }
+                    Text { text: "🔊"; color: Palette.foreground.with-alpha(0.45); font-size: 11px; vertical-alignment: center; }
                     Slider {
                         width: 80px;
                         minimum: 0;

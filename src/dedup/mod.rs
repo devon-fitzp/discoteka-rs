@@ -19,6 +19,22 @@ use crate::db::{
 /// "create a new track" rather than proposing an unlikely pairing.
 const FUZZY_MATCH_THRESHOLD: f64 = 0.80;
 
+/// Field weights for combining per-field string similarity into one score.
+/// Title carries the most signal, then artist; album is weakest since the
+/// same recording can legitimately appear on many different albums (singles,
+/// compilations, deluxe editions), so it's excluded entirely rather than
+/// penalized when either side is missing one.
+const TITLE_WEIGHT: f64 = 0.50;
+const ARTIST_WEIGHT: f64 = 0.35;
+const ALBUM_WEIGHT: f64 = 0.15;
+
+/// A duration mismatch beyond this many milliseconds caps the score below
+/// `FUZZY_MATCH_THRESHOLD` regardless of how similar the text is — a
+/// title/artist match with a wildly different runtime is more likely a live
+/// version, radio edit, or different song than the same recording with noisy
+/// tags.
+const DURATION_GATE_MS: i64 = 5_000;
+
 /// A unified view over `FileSource`/`AppleImportSource` fields relevant to
 /// matching, so the matching logic doesn't need to care which table a row
 /// came from.
@@ -169,14 +185,63 @@ fn fuzzy_candidates(conn: &Connection, source: &MatchableSource) -> rusqlite::Re
     Ok(candidates)
 }
 
+/// Lowercases, strips punctuation, and collapses whitespace so that two
+/// strings differing only in formatting noise ("Don't Stop" vs "Dont  stop")
+/// compare as identical rather than being penalized for it.
+fn normalize(s: &str) -> String {
+    s.chars()
+        .filter(|c| c.is_alphanumeric() || c.is_whitespace())
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase()
+}
+
+/// Normalizes both strings and runs `algo` over them, treating "either side
+/// is empty after normalization" as no similarity at all rather than
+/// deferring to whatever `algo` does with empty input (some `strsim`
+/// functions treat two empty strings as identical, which would let an
+/// untagged file match anything).
+fn text_similarity(a: &str, b: &str, algo: impl Fn(&str, &str) -> f64) -> f64 {
+    let a = normalize(a);
+    let b = normalize(b);
+    if a.is_empty() || b.is_empty() {
+        return 0.0;
+    }
+    algo(&a, &b)
+}
+
 /// Scores how likely `source` and `track` are the same song, as a value in
 /// `0.0..=1.0`. Only called when there's no exact MusicBrainz ID/ISRC match,
-/// so this is working from artist/title/album text alone (`strsim` is
-/// already a dependency for this).
+/// so this is working from artist/title/album text (plus duration as a
+/// sanity check) rather than a stable identifier.
+///
+/// Title and artist use different `strsim` algorithms because they have
+/// different failure modes: `jaro_winkler` rewards matching prefixes, which
+/// suits short artist names ("The Beatles" vs "Beatles"); `normalized_levenshtein`
+/// is a plain edit-distance ratio, which suits catching typos/minor
+/// variation in longer title/album strings.
 fn score_similarity(source: &MatchableSource, track: &Track) -> f64 {
-    // TODO(human): implement the similarity scoring.
-    let _ = (source, track);
-    0.0
+    let title_sim = text_similarity(&source.title, &track.title, strsim::normalized_levenshtein);
+    let artist_sim = text_similarity(&source.artist, &track.artist, strsim::jaro_winkler);
+
+    let (album_sim, album_weight) = match (source.album.as_deref(), track.album.as_deref()) {
+        (Some(a), Some(b)) => {
+            let sim = text_similarity(a, b, strsim::normalized_levenshtein);
+            (sim, ALBUM_WEIGHT)
+        }
+        _ => (0.0, 0.0),
+    };
+
+    let total_weight = TITLE_WEIGHT + ARTIST_WEIGHT + album_weight;
+    let score =
+        (title_sim * TITLE_WEIGHT + artist_sim * ARTIST_WEIGHT + album_sim * album_weight) / total_weight;
+
+    match (source.duration_ms, track.duration_ms) {
+        (Some(a), Some(b)) if (a - b).abs() > DURATION_GATE_MS => score.min(0.5),
+        _ => score,
+    }
 }
 
 #[cfg(test)]
@@ -268,5 +333,65 @@ mod tests {
 
         let tracks = db::list_tracks(&conn).unwrap();
         assert_eq!(tracks.len(), 2, "a new track should have been created for the unmatched source");
+    }
+
+    fn matchable(title: &str, artist: &str, album: Option<&str>, duration_ms: Option<i64>) -> MatchableSource {
+        MatchableSource {
+            id: 0,
+            kind: SourceKind::File,
+            title: title.to_string(),
+            artist: artist.to_string(),
+            album: album.map(str::to_string),
+            duration_ms,
+            musicbrainz_recording_id: None,
+            isrc: None,
+        }
+    }
+
+    fn track_with(title: &str, artist: &str, album: Option<&str>, duration_ms: Option<i64>) -> Track {
+        Track {
+            id: 0,
+            title: title.to_string(),
+            artist: artist.to_string(),
+            album_artist: None,
+            album: album.map(str::to_string),
+            track_number: None,
+            disc_number: None,
+            year: None,
+            genre: None,
+            duration_ms,
+            musicbrainz_recording_id: None,
+            isrc: None,
+        }
+    }
+
+    #[test]
+    fn score_similarity_is_high_for_formatting_noise_only() {
+        let source = matchable("Idioteque", "Radiohead", Some("Kid A"), Some(247_000));
+        let track = track_with("idioteque", "radiohead", Some("Kid A (Remastered)"), Some(247_500));
+        assert!(score_similarity(&source, &track) >= FUZZY_MATCH_THRESHOLD);
+    }
+
+    #[test]
+    fn score_similarity_is_low_for_different_songs_by_the_same_artist() {
+        let source = matchable("Idioteque", "Radiohead", Some("Kid A"), Some(247_000));
+        let track = track_with("Karma Police", "Radiohead", Some("OK Computer"), Some(261_000));
+        assert!(score_similarity(&source, &track) < FUZZY_MATCH_THRESHOLD);
+    }
+
+    #[test]
+    fn score_similarity_is_capped_when_duration_mismatches() {
+        let source = matchable("Idioteque", "Radiohead", Some("Kid A"), Some(247_000));
+        // Same title/artist/album text, but a wildly different runtime (e.g.
+        // a live version) should not be treated as the same recording.
+        let track = track_with("Idioteque", "Radiohead", Some("Kid A"), Some(400_000));
+        assert!(score_similarity(&source, &track) < FUZZY_MATCH_THRESHOLD);
+    }
+
+    #[test]
+    fn score_similarity_ignores_album_when_either_side_is_missing_one() {
+        let source = matchable("Idioteque", "Radiohead", None, None);
+        let track = track_with("Idioteque", "Radiohead", Some("Kid A"), None);
+        assert!(score_similarity(&source, &track) >= FUZZY_MATCH_THRESHOLD);
     }
 }

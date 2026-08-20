@@ -322,6 +322,15 @@ pub fn upsert_file_source(conn: &Connection, file: &FileSourceUpsert) -> Result<
     )
 }
 
+pub fn find_file_source_by_path(conn: &Connection, path: &str) -> Result<Option<FileSource>> {
+    conn.query_row(
+        "SELECT * FROM file_source WHERE path = ?1",
+        params![path],
+        file_source_from_row,
+    )
+    .optional()
+}
+
 pub fn list_unmatched_file_sources(conn: &Connection) -> Result<Vec<FileSource>> {
     let mut stmt = conn.prepare("SELECT * FROM file_source WHERE track_id IS NULL")?;
     let rows = stmt.query_map([], file_source_from_row)?;
@@ -517,6 +526,219 @@ pub fn set_match_candidate_status(conn: &Connection, id: i64, status: MatchStatu
     Ok(())
 }
 
+// ---------------------------------------------------------------------------
+// Playlist / PlaylistTrack
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Playlist {
+    pub id: i64,
+    pub name: String,
+    pub source_path: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct PlaylistSummary {
+    pub id: i64,
+    pub name: String,
+    pub track_count: i64,
+}
+
+/// One playlist entry, joined against `track_summary` when `track_id`
+/// resolves. `raw_path` is always populated for imported entries (even
+/// resolved ones) so export can round-trip without re-deriving a path from
+/// `file_source`; `title`/`artist`/`duration_ms` are `None` for an entry
+/// whose `track_id` hasn't been matched yet.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PlaylistTrackEntry {
+    pub position: i64,
+    pub track_id: Option<i64>,
+    pub raw_path: Option<String>,
+    pub title: Option<String>,
+    pub artist: Option<String>,
+    pub duration_ms: Option<i64>,
+}
+
+/// One entry to (re)write via `set_playlist_tracks`. Order in the input
+/// slice becomes `position`.
+#[derive(Debug, Clone, Default)]
+pub struct PlaylistTrackInput {
+    pub track_id: Option<i64>,
+    pub raw_path: Option<String>,
+}
+
+pub fn insert_playlist(conn: &Connection, name: &str, source_path: Option<&str>) -> Result<i64> {
+    conn.execute(
+        "INSERT INTO playlist (name, source_path) VALUES (?1, ?2)",
+        params![name, source_path],
+    )?;
+    Ok(conn.last_insert_rowid())
+}
+
+pub fn get_playlist(conn: &Connection, id: i64) -> Result<Option<Playlist>> {
+    conn.query_row(
+        "SELECT id, name, source_path FROM playlist WHERE id = ?1",
+        params![id],
+        |row| {
+            Ok(Playlist {
+                id: row.get("id")?,
+                name: row.get("name")?,
+                source_path: row.get("source_path")?,
+            })
+        },
+    )
+    .optional()
+}
+
+pub fn list_playlist_summaries(conn: &Connection) -> Result<Vec<PlaylistSummary>> {
+    let mut stmt = conn.prepare("SELECT id, name, track_count FROM playlist_summary ORDER BY name")?;
+    let rows = stmt.query_map([], |row| {
+        Ok(PlaylistSummary {
+            id: row.get("id")?,
+            name: row.get("name")?,
+            track_count: row.get("track_count")?,
+        })
+    })?;
+    rows.collect()
+}
+
+pub fn delete_playlist(conn: &Connection, id: i64) -> Result<()> {
+    conn.execute("DELETE FROM playlist WHERE id = ?1", params![id])?;
+    Ok(())
+}
+
+pub fn list_playlist_tracks(conn: &Connection, playlist_id: i64) -> Result<Vec<PlaylistTrackEntry>> {
+    let mut stmt = conn.prepare(
+        "SELECT pt.position, pt.track_id,
+                COALESCE(pt.raw_path,
+                    (SELECT fs.path FROM file_source fs WHERE fs.track_id = pt.track_id LIMIT 1)
+                ) AS raw_path,
+                ts.title, ts.artist, ts.duration_ms
+         FROM playlist_track pt
+         LEFT JOIN track_summary ts ON ts.id = pt.track_id
+         WHERE pt.playlist_id = ?1
+         ORDER BY pt.position",
+    )?;
+    let rows = stmt.query_map(params![playlist_id], |row| {
+        Ok(PlaylistTrackEntry {
+            position: row.get("position")?,
+            track_id: row.get("track_id")?,
+            raw_path: row.get("raw_path")?,
+            title: row.get("title")?,
+            artist: row.get("artist")?,
+            duration_ms: row.get("duration_ms")?,
+        })
+    })?;
+    rows.collect()
+}
+
+/// Replaces `playlist_id`'s full track list with `entries`, in order,
+/// atomically. This is the only write path for playlist contents — both a
+/// fresh M3U import and a re-import of an edited M3U go through it, so
+/// there's no separate insert/reorder/remove API to keep in sync with it.
+pub fn set_playlist_tracks(
+    conn: &Connection,
+    playlist_id: i64,
+    entries: &[PlaylistTrackInput],
+) -> Result<()> {
+    let tx = conn.unchecked_transaction()?;
+    tx.execute("DELETE FROM playlist_track WHERE playlist_id = ?1", params![playlist_id])?;
+    for (i, entry) in entries.iter().enumerate() {
+        tx.execute(
+            "INSERT INTO playlist_track (playlist_id, position, track_id, raw_path)
+             VALUES (?1, ?2, ?3, ?4)",
+            params![playlist_id, i as i64, entry.track_id, entry.raw_path],
+        )?;
+    }
+    tx.commit()
+}
+
+// ---------------------------------------------------------------------------
+// Browse summaries (artist_summary / album_summary / track_summary views)
+// ---------------------------------------------------------------------------
+
+/// Splits a `GROUP_CONCAT(DISTINCT ...)` column into its parts; `NULL` (no
+/// matched file yet) maps to an empty list rather than a list containing one
+/// empty string.
+fn split_formats(formats: Option<String>) -> Vec<String> {
+    match formats {
+        Some(s) if !s.is_empty() => s.split(',').map(str::to_string).collect(),
+        _ => Vec::new(),
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ArtistSummary {
+    pub name: String,
+    pub track_count: i64,
+}
+
+pub fn list_artist_summaries(conn: &Connection) -> Result<Vec<ArtistSummary>> {
+    let mut stmt = conn.prepare("SELECT name, track_count FROM artist_summary ORDER BY name")?;
+    let rows = stmt.query_map([], |row| {
+        Ok(ArtistSummary {
+            name: row.get("name")?,
+            track_count: row.get("track_count")?,
+        })
+    })?;
+    rows.collect()
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct AlbumSummary {
+    pub artist: String,
+    pub album: String,
+    pub year: Option<i64>,
+    pub track_count: i64,
+    pub duration_ms: Option<i64>,
+    pub formats: Vec<String>,
+}
+
+pub fn list_album_summaries_for_artist(conn: &Connection, artist: &str) -> Result<Vec<AlbumSummary>> {
+    let mut stmt = conn.prepare(
+        "SELECT artist, album, year, track_count, duration_ms, formats
+         FROM album_summary WHERE artist = ?1 ORDER BY year, album",
+    )?;
+    let rows = stmt.query_map(params![artist], |row| {
+        Ok(AlbumSummary {
+            artist: row.get("artist")?,
+            album: row.get("album")?,
+            year: row.get("year")?,
+            track_count: row.get("track_count")?,
+            duration_ms: row.get("duration_ms")?,
+            formats: split_formats(row.get("formats")?),
+        })
+    })?;
+    rows.collect()
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct TrackSummary {
+    pub id: i64,
+    pub title: String,
+    pub track_number: Option<i64>,
+    pub duration_ms: Option<i64>,
+    pub formats: Vec<String>,
+}
+
+pub fn list_tracks_for_album(conn: &Connection, artist: &str, album: &str) -> Result<Vec<TrackSummary>> {
+    let mut stmt = conn.prepare(
+        "SELECT id, title, track_number, duration_ms, formats
+         FROM track_summary WHERE album_artist = ?1 AND album = ?2
+         ORDER BY disc_number, track_number",
+    )?;
+    let rows = stmt.query_map(params![artist, album], |row| {
+        Ok(TrackSummary {
+            id: row.get("id")?,
+            title: row.get("title")?,
+            track_number: row.get("track_number")?,
+            duration_ms: row.get("duration_ms")?,
+            formats: split_formats(row.get("formats")?),
+        })
+    })?;
+    rows.collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -666,5 +888,217 @@ mod tests {
         let track_id = insert_track(&conn, &new_track("Idioteque", "Radiohead")).unwrap();
         set_apple_import_source_track(&conn, id, Some(track_id)).unwrap();
         assert!(list_unmatched_apple_import_sources(&conn).unwrap().is_empty());
+    }
+
+    fn link_file(conn: &Connection, track_id: i64, path: &str, format: &str) {
+        let source_id = upsert_file_source(
+            conn,
+            &FileSourceUpsert {
+                path: path.into(),
+                format: format.to_string(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        set_file_source_track(conn, source_id, Some(track_id)).unwrap();
+    }
+
+    #[test]
+    fn artist_summary_counts_tracks_per_artist() {
+        let conn = open_in_memory().unwrap();
+        insert_track(&conn, &new_track("Idioteque", "Radiohead")).unwrap();
+        insert_track(&conn, &new_track("Karma Police", "Radiohead")).unwrap();
+        insert_track(&conn, &new_track("Alive", "Pearl Jam")).unwrap();
+
+        let summaries = list_artist_summaries(&conn).unwrap();
+        assert_eq!(
+            summaries,
+            vec![
+                ArtistSummary { name: "Pearl Jam".to_string(), track_count: 1 },
+                ArtistSummary { name: "Radiohead".to_string(), track_count: 2 },
+            ]
+        );
+    }
+
+    #[test]
+    fn album_summary_aggregates_duration_and_formats_without_fanout() {
+        let conn = open_in_memory().unwrap();
+        let t1 = insert_track(
+            &conn,
+            &NewTrack {
+                album: Some("Kid A".to_string()),
+                duration_ms: Some(1_000),
+                ..new_track("Everything in Its Right Place", "Radiohead")
+            },
+        )
+        .unwrap();
+        // Two file sources for the same track (a FLAC rip and an MP3 copy)
+        // must not double the track's contribution to track_count/duration.
+        link_file(&conn, t1, "/music/a.flac", "flac");
+        link_file(&conn, t1, "/music/a.mp3", "mp3");
+
+        let t2 = insert_track(
+            &conn,
+            &NewTrack {
+                album: Some("Kid A".to_string()),
+                duration_ms: Some(2_000),
+                ..new_track("Idioteque", "Radiohead")
+            },
+        )
+        .unwrap();
+        link_file(&conn, t2, "/music/b.wav", "wav");
+
+        let albums = list_album_summaries_for_artist(&conn, "Radiohead").unwrap();
+        assert_eq!(albums.len(), 1);
+        let album = &albums[0];
+        assert_eq!(album.track_count, 2, "fanout from multi-format track must not inflate count");
+        assert_eq!(album.duration_ms, Some(3_000), "fanout must not double-count duration");
+        let mut formats = album.formats.clone();
+        formats.sort();
+        assert_eq!(formats, vec!["FLAC", "MP3", "WAV"]);
+    }
+
+    #[test]
+    fn album_summary_groups_compilation_by_album_artist() {
+        let conn = open_in_memory().unwrap();
+        insert_track(
+            &conn,
+            &NewTrack {
+                album: Some("Now That's What I Call Tests".to_string()),
+                album_artist: Some("Various Artists".to_string()),
+                ..new_track("Track One", "Artist A")
+            },
+        )
+        .unwrap();
+        insert_track(
+            &conn,
+            &NewTrack {
+                album: Some("Now That's What I Call Tests".to_string()),
+                album_artist: Some("Various Artists".to_string()),
+                ..new_track("Track Two", "Artist B")
+            },
+        )
+        .unwrap();
+
+        let albums = list_album_summaries_for_artist(&conn, "Various Artists").unwrap();
+        assert_eq!(albums.len(), 1, "differently-tagged artist per track should still group into one album");
+        assert_eq!(albums[0].track_count, 2);
+
+        assert!(list_album_summaries_for_artist(&conn, "Artist A").unwrap().is_empty());
+    }
+
+    #[test]
+    fn track_summary_lists_tracks_for_album_ordered_by_track_number() {
+        let conn = open_in_memory().unwrap();
+        let t2 = insert_track(
+            &conn,
+            &NewTrack {
+                album: Some("Kid A".to_string()),
+                track_number: Some(2),
+                ..new_track("Idioteque", "Radiohead")
+            },
+        )
+        .unwrap();
+        link_file(&conn, t2, "/music/idioteque.flac", "flac");
+
+        let t1 = insert_track(
+            &conn,
+            &NewTrack {
+                album: Some("Kid A".to_string()),
+                track_number: Some(1),
+                ..new_track("Everything in Its Right Place", "Radiohead")
+            },
+        )
+        .unwrap();
+
+        let tracks = list_tracks_for_album(&conn, "Radiohead", "Kid A").unwrap();
+        assert_eq!(tracks.len(), 2);
+        assert_eq!(tracks[0].id, t1, "should be ordered by track_number");
+        assert_eq!(tracks[1].id, t2);
+        assert!(tracks[0].formats.is_empty(), "track with no linked file source has no formats");
+        assert_eq!(tracks[1].formats, vec!["FLAC".to_string()]);
+    }
+
+    #[test]
+    fn playlist_tracks_roundtrip_in_order_with_resolved_and_unresolved_entries() {
+        let conn = open_in_memory().unwrap();
+        let track_id = insert_track(&conn, &new_track("Idioteque", "Radiohead")).unwrap();
+
+        let playlist_id = insert_playlist(&conn, "Late Night Focus", Some("/music/late_night.m3u")).unwrap();
+        set_playlist_tracks(
+            &conn,
+            playlist_id,
+            &[
+                PlaylistTrackInput {
+                    track_id: Some(track_id),
+                    raw_path: Some("/music/idioteque.flac".to_string()),
+                },
+                PlaylistTrackInput {
+                    track_id: None,
+                    raw_path: Some("/music/not_yet_scanned.mp3".to_string()),
+                },
+            ],
+        )
+        .unwrap();
+
+        let entries = list_playlist_tracks(&conn, playlist_id).unwrap();
+        assert_eq!(entries.len(), 2);
+        assert_eq!(entries[0].position, 0);
+        assert_eq!(entries[0].title.as_deref(), Some("Idioteque"), "resolved entry joins track_summary");
+        assert_eq!(entries[1].position, 1);
+        assert_eq!(entries[1].track_id, None);
+        assert_eq!(
+            entries[1].raw_path.as_deref(),
+            Some("/music/not_yet_scanned.mp3"),
+            "unresolved entry keeps its raw_path instead of being dropped"
+        );
+
+        let summaries = list_playlist_summaries(&conn).unwrap();
+        assert_eq!(summaries.len(), 1);
+        assert_eq!(summaries[0].track_count, 2, "playlist_summary counts unresolved entries too");
+    }
+
+    #[test]
+    fn set_playlist_tracks_replaces_rather_than_appends() {
+        let conn = open_in_memory().unwrap();
+        let playlist_id = insert_playlist(&conn, "Roadtrip 2026", None).unwrap();
+
+        set_playlist_tracks(
+            &conn,
+            playlist_id,
+            &[PlaylistTrackInput { track_id: None, raw_path: Some("/a.mp3".to_string()) }],
+        )
+        .unwrap();
+        set_playlist_tracks(
+            &conn,
+            playlist_id,
+            &[
+                PlaylistTrackInput { track_id: None, raw_path: Some("/b.mp3".to_string()) },
+                PlaylistTrackInput { track_id: None, raw_path: Some("/c.mp3".to_string()) },
+            ],
+        )
+        .unwrap();
+
+        let entries = list_playlist_tracks(&conn, playlist_id).unwrap();
+        assert_eq!(entries.len(), 2, "second call should replace, not append to, the first");
+        assert_eq!(entries[0].raw_path.as_deref(), Some("/b.mp3"));
+        assert_eq!(entries[1].raw_path.as_deref(), Some("/c.mp3"));
+    }
+
+    #[test]
+    fn deleting_playlist_cascades_to_its_tracks() {
+        let conn = open_in_memory().unwrap();
+        let playlist_id = insert_playlist(&conn, "Throwaway", None).unwrap();
+        set_playlist_tracks(
+            &conn,
+            playlist_id,
+            &[PlaylistTrackInput { track_id: None, raw_path: Some("/a.mp3".to_string()) }],
+        )
+        .unwrap();
+
+        delete_playlist(&conn, playlist_id).unwrap();
+
+        assert!(get_playlist(&conn, playlist_id).unwrap().is_none());
+        assert!(list_playlist_tracks(&conn, playlist_id).unwrap().is_empty());
     }
 }

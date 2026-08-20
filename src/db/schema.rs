@@ -113,4 +113,74 @@ CREATE INDEX IF NOT EXISTS idx_match_candidate_pending ON match_candidate (statu
 CREATE UNIQUE INDEX IF NOT EXISTS idx_match_candidate_unique_pending
     ON match_candidate (source_kind, source_id, candidate_track_id)
     WHERE status = 'pending';
+
+-- Albums/compilations are grouped by the track's *effective* album artist
+-- (album_artist if tagged, else artist) so a variously-artist-tagged
+-- compilation still groups into one album. This index backs both that
+-- grouping and the "albums for artist X" browse query.
+CREATE INDEX IF NOT EXISTS idx_track_album_artist_album
+    ON track (COALESCE(album_artist, artist), album);
+
+CREATE VIEW IF NOT EXISTS artist_summary AS
+SELECT artist AS name, COUNT(*) AS track_count
+FROM track
+GROUP BY artist;
+
+-- formats is a correlated subquery rather than a JOIN: a track can have
+-- multiple file_source rows (e.g. a FLAC rip and an MP3 copy of the same
+-- song), and joining file_source directly here would fan out one row per
+-- file source, double-counting track_count/duration_ms.
+CREATE VIEW IF NOT EXISTS album_summary AS
+SELECT
+    COALESCE(t.album_artist, t.artist) AS artist,
+    t.album AS album,
+    MIN(t.year) AS year,
+    COUNT(*) AS track_count,
+    SUM(t.duration_ms) AS duration_ms,
+    (SELECT GROUP_CONCAT(DISTINCT UPPER(fs.format))
+       FROM file_source fs JOIN track t2 ON t2.id = fs.track_id
+      WHERE COALESCE(t2.album_artist, t2.artist) = COALESCE(t.album_artist, t.artist)
+        AND t2.album = t.album) AS formats
+FROM track t
+WHERE t.album IS NOT NULL
+GROUP BY COALESCE(t.album_artist, t.artist), t.album;
+
+CREATE VIEW IF NOT EXISTS track_summary AS
+SELECT
+    t.id, t.title, t.artist,
+    COALESCE(t.album_artist, t.artist) AS album_artist,
+    t.album, t.track_number, t.disc_number, t.duration_ms,
+    (SELECT GROUP_CONCAT(DISTINCT UPPER(fs.format))
+       FROM file_source fs WHERE fs.track_id = t.id) AS formats
+FROM track t;
+
+CREATE TABLE IF NOT EXISTS playlist (
+    id              INTEGER PRIMARY KEY,
+    name            TEXT NOT NULL,
+    source_path     TEXT,
+    created_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    updated_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
+
+-- track_id is nullable and SET NULL on delete, mirroring file_source: an
+-- imported M3U entry that doesn't (yet) resolve to a matched track keeps its
+-- raw_path so the playlist survives an out-of-order import/scan and doesn't
+-- silently drop rows. position (not insertion order) is what makes a
+-- playlist an ordered list rather than a set.
+CREATE TABLE IF NOT EXISTS playlist_track (
+    id              INTEGER PRIMARY KEY,
+    playlist_id     INTEGER NOT NULL REFERENCES playlist(id) ON DELETE CASCADE,
+    position        INTEGER NOT NULL,
+    track_id        INTEGER REFERENCES track(id) ON DELETE SET NULL,
+    raw_path        TEXT,
+    UNIQUE(playlist_id, position)
+);
+
+CREATE INDEX IF NOT EXISTS idx_playlist_track_playlist ON playlist_track (playlist_id, position);
+
+CREATE VIEW IF NOT EXISTS playlist_summary AS
+SELECT p.id, p.name, COUNT(pt.id) AS track_count
+FROM playlist p
+LEFT JOIN playlist_track pt ON pt.playlist_id = p.id
+GROUP BY p.id, p.name;
 "#;

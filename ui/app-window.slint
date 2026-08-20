@@ -1,5 +1,13 @@
 import { ScrollView, LineEdit, Button, Slider, TabWidget, Palette } from "std-widgets.slint";
 
+export struct PlaylistRow { name: string, count: int, selected: bool }
+export struct ArtistRow { name: string, count: int, selected: bool }
+export struct AlbumRow { title: string, year: int, tracks: int, dur: string, formats: [string], selected: bool }
+export struct TrackRow { idx: int, title: string, dur: string, formats: [string] }
+// resolved is false for an M3U entry that hasn't matched a scanned file yet
+// (see db::PlaylistTrackEntry) — dimmed in the UI rather than hidden.
+export struct PlaylistTrackRow { idx: int, title: string, dur: string, resolved: bool }
+
 export component AppWindow inherits Window {
     title: "discoteka";
     width: 1200px;
@@ -11,36 +19,25 @@ export component AppWindow inherits Window {
 
     property <[string]> library-nav: ["Artists", "Albums", "Tracks", "Genres"];
 
-    property <[{name: string, count: int}]> playlists: [
-        { name: "Late Night Focus", count: 48 },
-        { name: "Roadtrip 2026", count: 112 },
-        { name: "Sunday Coffee", count: 26 },
-        { name: "Deep Work", count: 64 },
-        { name: "Throwbacks", count: 87 },
-    ];
+    in property <[PlaylistRow]> playlists: [];
+    in property <[ArtistRow]> artists: [];
+    in property <[AlbumRow]> albums: [];
+    in property <[TrackRow]> tracks: [];
 
-    property <[{name: string, count: int, active: bool}]> artists: [
-        { name: "Aoife Quinn", count: 34, active: false },
-        { name: "Dust District", count: 19, active: false },
-        { name: "Nova Kestrel", count: 41, active: true },
-        { name: "Solstice Radio", count: 22, active: false },
-        { name: "The Long Weather", count: 28, active: false },
-    ];
+    in property <string> selected-artist-name: "";
+    in property <string> selected-artist-subtitle: "";
+    in property <string> selected-album-title: "";
 
-    property <[{title: string, year: int, tracks: int, dur: string, formats: [string]}]> albums: [
-        { title: "Circuit Bloom EP", year: 2021, tracks: 6, dur: "24:10", formats: ["FLAC", "MP3"] },
-        { title: "Halogen Sessions", year: 2022, tracks: 9, dur: "38:52", formats: ["MP3"] },
-        { title: "Static Season", year: 2024, tracks: 11, dur: "41:03", formats: ["FLAC", "MP3", "M4A"] },
-    ];
+    in property <string> selected-playlist-name: "";
+    in property <string> selected-playlist-subtitle: "";
+    in property <[PlaylistTrackRow]> playlist-tracks: [];
+    in-out property <int> current-tab-index: 0;
 
-    property <[{idx: int, title: string, dur: string, formats: [string]}]> tracks: [
-        { idx: 1, title: "Circuit Bloom", dur: "3:36", formats: ["FLAC", "MP3"] },
-        { idx: 2, title: "Amber Signal", dur: "4:41", formats: ["FLAC", "MP3"] },
-        { idx: 3, title: "Halogen", dur: "3:36", formats: ["FLAC", "MP3"] },
-        { idx: 4, title: "Wire Frame", dur: "2:58", formats: ["FLAC", "MP3"] },
-        { idx: 5, title: "Undertow", dur: "4:02", formats: ["FLAC", "MP3"] },
-        { idx: 6, title: "Coda", dur: "5:15", formats: ["FLAC", "MP3"] },
-    ];
+    callback artist-clicked(string);
+    callback album-clicked(string);
+    callback playlist-clicked(string);
+    callback import-playlist-clicked();
+    callback export-playlist-clicked();
 
     VerticalLayout {
         // Top bar: brand mark, search field. Section tabs live in the TabWidget below.
@@ -74,6 +71,7 @@ export component AppWindow inherits Window {
 
         TabWidget {
             vertical-stretch: 1;
+            current-index <=> root.current-tab-index;
 
             Tab {
                 title: "Library";
@@ -138,23 +136,32 @@ export component AppWindow inherits Window {
                         }
                         Rectangle { height: 8px; }
 
-                        for pl in root.playlists: Rectangle {
+                        for pl in root.playlists: TouchArea {
                             height: 24px;
-                            HorizontalLayout {
-                                padding-left: 14px;
-                                padding-right: 14px;
-                                Text {
-                                    text: pl.name;
-                                    color: Palette.foreground.with-alpha(0.7);
-                                    font-size: 12px;
-                                    vertical-alignment: center;
-                                    horizontal-stretch: 1;
-                                }
-                                Text {
-                                    text: pl.count;
-                                    color: Palette.foreground.with-alpha(0.45);
-                                    font-size: 11px;
-                                    vertical-alignment: center;
+                            clicked => {
+                                root.playlist-clicked(pl.name);
+                                root.current-tab-index = 1;
+                            }
+
+                            Rectangle {
+                                background: pl.selected ? Palette.control-background : transparent;
+
+                                HorizontalLayout {
+                                    padding-left: 14px;
+                                    padding-right: 14px;
+                                    Text {
+                                        text: pl.name;
+                                        color: pl.selected ? Palette.foreground : Palette.foreground.with-alpha(0.7);
+                                        font-size: 12px;
+                                        vertical-alignment: center;
+                                        horizontal-stretch: 1;
+                                    }
+                                    Text {
+                                        text: pl.count;
+                                        color: Palette.foreground.with-alpha(0.45);
+                                        font-size: 11px;
+                                        vertical-alignment: center;
+                                    }
                                 }
                             }
                         }
@@ -183,26 +190,30 @@ export component AppWindow inherits Window {
                         }
                         Rectangle { height: 8px; }
 
-                        for ar in root.artists: Rectangle {
+                        for ar in root.artists: TouchArea {
                             height: 32px;
-                            background: ar.active ? Palette.control-background : transparent;
+                            clicked => { root.artist-clicked(ar.name); }
 
-                            HorizontalLayout {
-                                padding-left: 16px;
-                                padding-right: 16px;
-                                Text {
-                                    text: ar.name;
-                                    color: ar.active ? Palette.foreground : Palette.foreground.with-alpha(0.7);
-                                    font-size: 12.5px;
-                                    font-weight: 500;
-                                    vertical-alignment: center;
-                                    horizontal-stretch: 1;
-                                }
-                                Text {
-                                    text: ar.count;
-                                    color: Palette.foreground.with-alpha(0.45);
-                                    font-size: 10.5px;
-                                    vertical-alignment: center;
+                            Rectangle {
+                                background: ar.selected ? Palette.control-background : transparent;
+
+                                HorizontalLayout {
+                                    padding-left: 16px;
+                                    padding-right: 16px;
+                                    Text {
+                                        text: ar.name;
+                                        color: ar.selected ? Palette.foreground : Palette.foreground.with-alpha(0.7);
+                                        font-size: 12.5px;
+                                        font-weight: 500;
+                                        vertical-alignment: center;
+                                        horizontal-stretch: 1;
+                                    }
+                                    Text {
+                                        text: ar.count;
+                                        color: Palette.foreground.with-alpha(0.45);
+                                        font-size: 10.5px;
+                                        vertical-alignment: center;
+                                    }
                                 }
                             }
                         }
@@ -234,13 +245,13 @@ export component AppWindow inherits Window {
                                     alignment: center;
                                     spacing: 4px;
                                     Text {
-                                        text: "Nova Kestrel";
+                                        text: root.selected-artist-name;
                                         color: Palette.foreground;
                                         font-size: 17px;
                                         font-weight: 600;
                                     }
                                     Text {
-                                        text: "3 albums · 41 tracks · Electronic";
+                                        text: root.selected-artist-subtitle;
                                         color: Palette.foreground.with-alpha(0.45);
                                         font-size: 11.5px;
                                     }
@@ -260,70 +271,91 @@ export component AppWindow inherits Window {
                             vertical-stretch: 1;
 
                             VerticalLayout {
-                                for al in root.albums: Rectangle {
+                                for al in root.albums: TouchArea {
                                     height: 48px;
-                                    HorizontalLayout {
-                                        padding-left: 20px;
-                                        padding-right: 20px;
-                                        spacing: 10px;
+                                    clicked => { root.album-clicked(al.title); }
 
-                                        Rectangle {
-                                            width: 30px;
-                                            height: 30px;
-                                            border-radius: 3px;
-                                            background: Palette.control-background;
-                                        }
-                                        Text {
-                                            text: al.title;
-                                            width: 170px;
-                                            color: Palette.foreground;
-                                            font-size: 12.5px;
-                                            font-weight: 600;
-                                            vertical-alignment: center;
-                                        }
-                                        Text {
-                                            text: al.year;
-                                            width: 44px;
-                                            color: Palette.foreground.with-alpha(0.45);
-                                            font-size: 11px;
-                                            vertical-alignment: center;
-                                        }
-                                        Text {
-                                            text: al.tracks + " tracks";
-                                            width: 90px;
-                                            color: Palette.foreground.with-alpha(0.45);
-                                            font-size: 11px;
-                                            vertical-alignment: center;
-                                        }
-                                        Text {
-                                            text: al.dur;
-                                            width: 60px;
-                                            color: Palette.foreground.with-alpha(0.45);
-                                            font-size: 11px;
-                                            vertical-alignment: center;
-                                        }
+                                    Rectangle {
+                                        background: al.selected ? Palette.control-background : transparent;
+
                                         HorizontalLayout {
-                                            alignment: start;
-                                            spacing: 4px;
-                                            for fmt in al.formats: Rectangle {
-                                                width: self.preferred-width + 10px;
-                                                height: 16px;
+                                            padding-left: 20px;
+                                            padding-right: 20px;
+                                            spacing: 10px;
+
+                                            Rectangle {
+                                                width: 30px;
+                                                height: 30px;
                                                 border-radius: 3px;
-                                                background: fmt == "FLAC" ? Palette.accent-background.with-alpha(0.2) : Palette.control-background;
-                                                Text {
-                                                    text: fmt;
-                                                    color: fmt == "FLAC" ? Palette.accent-background : Palette.foreground.with-alpha(0.45);
-                                                    font-size: 9px;
-                                                    font-weight: 600;
-                                                    horizontal-alignment: center;
-                                                    vertical-alignment: center;
+                                                background: Palette.control-background;
+                                            }
+                                            Text {
+                                                text: al.title;
+                                                width: 170px;
+                                                color: Palette.foreground;
+                                                font-size: 12.5px;
+                                                font-weight: 600;
+                                                vertical-alignment: center;
+                                            }
+                                            Text {
+                                                text: al.year;
+                                                width: 44px;
+                                                color: Palette.foreground.with-alpha(0.45);
+                                                font-size: 11px;
+                                                vertical-alignment: center;
+                                            }
+                                            Text {
+                                                text: al.tracks + " tracks";
+                                                width: 90px;
+                                                color: Palette.foreground.with-alpha(0.45);
+                                                font-size: 11px;
+                                                vertical-alignment: center;
+                                            }
+                                            Text {
+                                                text: al.dur;
+                                                width: 60px;
+                                                color: Palette.foreground.with-alpha(0.45);
+                                                font-size: 11px;
+                                                vertical-alignment: center;
+                                            }
+                                            HorizontalLayout {
+                                                alignment: start;
+                                                spacing: 4px;
+                                                for fmt in al.formats: Rectangle {
+                                                    width: self.preferred-width + 10px;
+                                                    height: 16px;
+                                                    border-radius: 3px;
+                                                    background: fmt == "FLAC" ? Palette.accent-background.with-alpha(0.2) : Palette.control-background;
+                                                    Text {
+                                                        text: fmt;
+                                                        color: fmt == "FLAC" ? Palette.accent-background : Palette.foreground.with-alpha(0.45);
+                                                        font-size: 9px;
+                                                        font-weight: 600;
+                                                        horizontal-alignment: center;
+                                                        vertical-alignment: center;
+                                                    }
                                                 }
                                             }
                                         }
+                                        Rectangle { y: parent.height - 1px; height: 1px; background: Palette.border; }
                                     }
-                                    Rectangle { y: parent.height - 1px; height: 1px; background: Palette.border; }
                                 }
 
+                                Rectangle {
+                                    height: 26px;
+                                    HorizontalLayout {
+                                        padding-left: 60px;
+                                        padding-right: 20px;
+                                        Text {
+                                            text: root.selected-album-title;
+                                            horizontal-stretch: 1;
+                                            color: Palette.foreground.with-alpha(0.7);
+                                            font-size: 10px;
+                                            font-weight: 600;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                }
                                 Rectangle {
                                     height: 26px;
                                     HorizontalLayout {
@@ -376,10 +408,81 @@ export component AppWindow inherits Window {
                 title: "Playlists";
                 Rectangle {
                     background: Palette.background;
-                    Text {
-                        text: "Playlists view coming soon";
-                        color: Palette.foreground.with-alpha(0.45);
-                        font-size: 12.5px;
+
+                    VerticalLayout {
+                        Rectangle {
+                            height: 78px;
+                            HorizontalLayout {
+                                padding: 16px;
+                                spacing: 14px;
+                                cross-axis-alignment: center;
+
+                                VerticalLayout {
+                                    alignment: center;
+                                    spacing: 4px;
+                                    Text {
+                                        text: root.selected-playlist-name == "" ? "No playlist selected" : root.selected-playlist-name;
+                                        color: Palette.foreground;
+                                        font-size: 17px;
+                                        font-weight: 600;
+                                    }
+                                    Text {
+                                        text: root.selected-playlist-name == "" ? "Import an M3U file to get started" : root.selected-playlist-subtitle;
+                                        color: Palette.foreground.with-alpha(0.45);
+                                        font-size: 11.5px;
+                                    }
+                                }
+
+                                Rectangle { horizontal-stretch: 1; }
+
+                                Button {
+                                    text: "Export…";
+                                    enabled: root.selected-playlist-name != "";
+                                    clicked => { root.export-playlist-clicked(); }
+                                }
+                                Button {
+                                    text: "Import M3U…";
+                                    primary: true;
+                                    clicked => { root.import-playlist-clicked(); }
+                                }
+                            }
+                        }
+                        Rectangle { height: 1px; background: Palette.border; }
+
+                        ScrollView {
+                            vertical-stretch: 1;
+
+                            VerticalLayout {
+                                if root.selected-playlist-name != "": Rectangle {
+                                    height: 26px;
+                                    HorizontalLayout {
+                                        padding-left: 20px;
+                                        padding-right: 20px;
+                                        Text { text: "#"; width: 28px; color: Palette.foreground.with-alpha(0.45); font-size: 10px; font-weight: 600; vertical-alignment: center; }
+                                        Text { text: "TITLE"; horizontal-stretch: 1; color: Palette.foreground.with-alpha(0.45); font-size: 10px; font-weight: 600; vertical-alignment: center; }
+                                        Text { text: "TIME"; width: 60px; color: Palette.foreground.with-alpha(0.45); font-size: 10px; font-weight: 600; vertical-alignment: center; }
+                                    }
+                                }
+
+                                for tr in root.playlist-tracks: Rectangle {
+                                    height: 26px;
+                                    HorizontalLayout {
+                                        padding-left: 20px;
+                                        padding-right: 20px;
+                                        Text { text: tr.idx; width: 28px; color: Palette.foreground.with-alpha(0.45); font-size: 11px; vertical-alignment: center; }
+                                        Text {
+                                            text: tr.resolved ? tr.title : tr.title + " (not in library)";
+                                            horizontal-stretch: 1;
+                                            color: tr.resolved ? Palette.foreground.with-alpha(0.7) : Palette.foreground.with-alpha(0.35);
+                                            font-size: 12px;
+                                            font-weight: 500;
+                                            vertical-alignment: center;
+                                        }
+                                        Text { text: tr.dur; width: 60px; color: Palette.foreground.with-alpha(0.45); font-size: 11px; vertical-alignment: center; }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }

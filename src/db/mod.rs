@@ -485,9 +485,15 @@ fn match_candidate_from_row(row: &Row<'_>) -> Result<MatchCandidate> {
     })
 }
 
+/// `INSERT OR IGNORE`: `run_matching` re-evaluates every still-unmatched
+/// source on each pass, including ones a prior pass already proposed a
+/// pending candidate for (a pending candidate doesn't set `track_id`, so the
+/// source stays "unmatched"). Re-proposing the same (source, candidate)
+/// pending pair is a no-op, not an error — `idx_match_candidate_unique_pending`
+/// exists to make that idempotent rather than to reject a legitimate rerun.
 pub fn insert_match_candidate(conn: &Connection, candidate: &NewMatchCandidate) -> Result<i64> {
     conn.execute(
-        "INSERT INTO match_candidate (
+        "INSERT OR IGNORE INTO match_candidate (
             source_kind, source_id, candidate_track_id, match_method, confidence, status
         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
         params![
